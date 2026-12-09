@@ -1,0 +1,59 @@
+# TEMPORARY. Only for a throwaway branch on a fork. Do not add it to a pull request.
+#
+# It answers one question: does the Bazel runner for the Metalava API checks work on Windows?
+name: TEMP Windows probe for the Metalava runner
+
+on:
+  push:
+    branches:
+      - dsb/windows-probe
+
+jobs:
+  windows_probe:
+    name: Metalava runner on Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      # Kotlin test data blows past MAX_PATH, so checkout fails with "Filename too long" without this.
+      - name: Enable long paths
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@v7.0.1
+        name: Check out repository
+
+      # The runner builds the Jewel modules. Their build loads the IntelliJ project model, which names the android
+      # modules.
+      - uses: actions/checkout@v7.0.1
+        name: Checkout JetBrains/android submodule
+        with:
+          repository: JetBrains/android
+          path: android
+          ref: master
+
+      # common.bazelrc sets startup:windows and common:windows, so both the unqualified and :windows lines are needed.
+      - name: Put Bazel's output on the larger drive
+        shell: pwsh
+        run: |
+          @(
+            "startup --output_user_root=D:/b"
+            "startup:windows --output_user_root=D:/b"
+            "common --disk_cache=D:/bc"
+            "common:windows --disk_cache=D:/bc"
+          ) | Out-File -Encoding ascii .bazelrc-user.bazelrc
+          Get-PSDrive C, D | Format-Table Name, Used, Free
+
+      # Question 1: does the real command work? This is the command of platform/jewel/docs/api-compatibility.md.
+      - name: Run validate for all modules
+        run: ./bazel.cmd run //platform/jewel/build-scripts/bazel:metalavaSignatures -- validate
+
+      # Question 2: does one small module work? `foundation` has a short classpath. So a failure here is not from the
+      # command line limit of Windows.
+      - name: Run validate for the foundation module
+        if: ${{ !cancelled() }}
+        run: ./bazel.cmd run //platform/jewel/build-scripts/bazel:metalavaSignatures -- validate --module foundation
+
+      # Question 3: which unit tests of the build scripts fail on Windows?
+      - name: Run the build script tests
+        if: ${{ !cancelled() }}
+        run: ./bazel.cmd test //platform/jewel/build-scripts/bazel/... --build_tests_only --test_output=errors --keep_going
