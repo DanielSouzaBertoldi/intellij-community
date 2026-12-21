@@ -1,0 +1,30 @@
+# TEMPORARY. Only for a throwaway branch on a fork. Do not add it to a pull request.
+#
+# It answers one question: how much time does the build script job add without --build_tests_only?
+name: TEMP timing probe for the build script tests
+
+on:
+  push:
+    branches:
+      - dsb/ci-timing-probe
+
+jobs:
+  timing_probe:
+    name: "${{ matrix.variant }} (run ${{ matrix.run }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [with-build-tests-only, without-build-tests-only]
+        run: [1, 2]
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        name: Check out repository
+
+      - name: Run the build script tests
+        run: |
+          if [ "${{ matrix.variant }}" = "with-build-tests-only" ]; then flag="--build_tests_only"; else flag=""; fi
+          start=$(date +%s)
+          ./bazel.cmd test //platform/jewel/build-scripts/bazel/... $flag --test_output=errors
+          echo "TIMING ${{ matrix.variant }} run ${{ matrix.run }}: $(( $(date +%s) - start )) seconds"
